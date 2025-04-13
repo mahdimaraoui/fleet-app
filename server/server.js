@@ -1,0 +1,59 @@
+const express = require('express');
+const dotenv = require('dotenv');
+const cors = require('cors');
+const path = require('path');
+const connectDB = require('./config/db');
+const fs = require('fs');
+
+// Load environment variables
+dotenv.config();
+
+// Connect to database
+connectDB();
+
+const app = express();
+
+// CORS configuration
+app.use(cors());
+
+// Body parser middleware
+app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+// Create uploads directory if it doesn't exist
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Serve static files from the uploads directory
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Route files
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
+const vehicleRoutes = require('./routes/vehicles');
+const maintenanceRoutes = require('./routes/maintenance');
+const maintenanceContractsRoutes = require('./routes/maintenanceContracts');
+const maintenanceReportsRoutes = require('./routes/maintenanceReports');
+const driverRoutes = require('./routes/drivers');
+const fuelLogRoutes = require('./routes/fuelLogs');
+const incidentRoutes = require('./routes/incidents');
+
+// Mount routers
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/vehicles', vehicleRoutes);
+app.use('/api/maintenance', maintenanceRoutes);
+app.use('/api/maintenance-contracts', maintenanceContractsRoutes);
+app.use('/api/maintenance-reports', maintenanceReportsRoutes);
+app.use('/api/drivers', driverRoutes);
+app.use('/api/fuel-logs', fuelLogRoutes);
+app.use('/api/incidents', incidentRoutes);
+
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+  console.log(`Files being served from: ${uploadsDir}`);
+}); 
