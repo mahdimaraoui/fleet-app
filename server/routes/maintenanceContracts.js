@@ -51,92 +51,92 @@ router
   .post(
     authorize('Admin', 'Fleet Manager'),
     uploadMiddleware.handleUpload(uploadMiddleware.maintenanceAttachments),
-    async (req, res) => {
-      try {
-        // Parse the form data from the request body
-        const maintenanceData = JSON.parse(req.body.formData);
-
-        // Get file information from the upload
-        const attachments = req.files ? req.files.map(file => ({
-          name: file.originalname,
-          url: `/uploads/${file.filename}`,
-          mimeType: file.mimetype,
-          size: file.size,
-          uploadedBy: req.user.id,
-          uploadDate: new Date()
-        })) : [];
-
-        // Create the maintenance contract with attachments
-        const maintenanceContract = new MaintenanceContract({
-          ...maintenanceData,
-          attachments,
-          createdBy: req.user.id
-        });
-
-        await maintenanceContract.save();
-
-        res.status(201).json({
-          success: true,
-          data: maintenanceContract
-        });
-      } catch (error) {
-        console.error('Error creating maintenance contract:', error);
-        res.status(500).json({
-          success: false,
-          message: 'Error creating maintenance contract',
-          error: error.message
-        });
-      }
-    }
+    createMaintenanceContract
   );
 
 router
   .route('/:id')
   .get(authorize('Admin', 'Fleet Manager', 'Technician'), getMaintenanceContract)
   .put(
-    authorize('Admin', 'Fleet Manager'),
+    authorize('Admin', 'Fleet Manager', 'Technician'),
     uploadMiddleware.handleUpload(uploadMiddleware.maintenanceAttachments),
     updateMaintenanceContract
   )
-  .delete(
-    authorize('Fleet Manager'),
-    async (req, res) => {
-      try {
-        const contract = await MaintenanceContract.findById(req.params.id);
-        
-        if (!contract) {
-          return res.status(404).json({
-            success: false,
-            message: 'Maintenance contract not found'
-          });
-        }
+  .delete(authorize('Fleet Manager'), deleteMaintenanceContract);
 
-        // Delete associated files if they exist
-        if (contract.attachments && contract.attachments.length > 0) {
-          contract.attachments.forEach(attachment => {
-            const filePath = path.join(__dirname, '..', 'uploads', attachment.url.split('/').pop());
-            if (fs.existsSync(filePath)) {
-              fs.unlinkSync(filePath);
-            }
-          });
-        }
-
-        await contract.deleteOne();
-
-        res.status(200).json({
-          success: true,
-          message: 'Maintenance contract deleted successfully'
-        });
-      } catch (error) {
-        console.error('Error deleting maintenance contract:', error);
-        res.status(500).json({
+// Add attachment delete route
+router
+  .route('/:id/attachments/:attachmentId')
+  .delete(authorize('Admin', 'Fleet Manager', 'Technician'), async (req, res) => {
+    try {
+      const { id, attachmentId } = req.params;
+      const { userId, role: userRole } = req.user;
+      
+      // Find the contract
+      const contract = await MaintenanceContract.findById(id);
+      if (!contract) {
+        return res.status(404).json({
           success: false,
-          message: 'Error deleting maintenance contract',
-          error: error.message
+          message: 'Maintenance contract not found'
         });
       }
+      
+      // Check authorization
+      const isAdmin = userRole === 'Admin';
+      const isTechnician = userRole === 'Technician' && contract.technician && 
+                           contract.technician.toString() === userId;
+      const isFleetManager = userRole === 'Fleet Manager';
+      
+      if (!isAdmin && !isTechnician && !isFleetManager) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to delete attachments from this maintenance contract'
+        });
+      }
+      
+      // Find attachment in the contract
+      const attachmentIndex = contract.attachments.findIndex(
+        attachment => attachment._id.toString() === attachmentId
+      );
+      
+      if (attachmentIndex === -1) {
+        return res.status(404).json({
+          success: false,
+          message: 'Attachment not found in this maintenance contract'
+        });
+      }
+      
+      // Get the attachment to remove
+      const attachmentToRemove = contract.attachments[attachmentIndex];
+      
+      // Remove attachment from the contract
+      contract.attachments.splice(attachmentIndex, 1);
+      await contract.save();
+      
+      // Try to delete the file from the filesystem
+      try {
+        const filePath = path.join(__dirname, '..', attachmentToRemove.url);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      } catch (fileError) {
+        console.error('Error deleting file:', fileError);
+        // Continue even if file deletion fails
+      }
+      
+      return res.status(200).json({
+        success: true,
+        message: 'Attachment deleted successfully',
+        data: contract
+      });
+    } catch (error) {
+      console.error('Error deleting attachment:', error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Server error'
+      });
     }
-  );
+  });
 
 // Work logs routes
 router

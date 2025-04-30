@@ -79,14 +79,21 @@ exports.getVehicle = async (req, res) => {
 // @access  Private/FleetManager
 exports.createVehicle = async (req, res) => {
   try {
-    // 1. Check if license plate exists
+    // 1. Check if vehicle with same brand, model and license plate exists
     const normalizedPlate = req.body.licensePlate.trim().toUpperCase();
-    const existingVehicle = await Vehicle.findOne({ licensePlate: normalizedPlate });
+    const normalizedBrand = req.body.brand.trim();
+    const normalizedModel = req.body.model.trim();
+    
+    const existingVehicle = await Vehicle.findOne({ 
+      licensePlate: normalizedPlate,
+      brand: { $regex: new RegExp(`^${normalizedBrand}$`, 'i') },
+      model: { $regex: new RegExp(`^${normalizedModel}$`, 'i') }
+    });
     
     if (existingVehicle) {
       return res.status(400).json({
         success: false,
-        message: `Vehicle with license plate ${normalizedPlate} already exists`
+        message: `Vehicle with brand "${normalizedBrand}", model "${normalizedModel}" and license plate "${normalizedPlate}" already exists`
       });
     }
 
@@ -130,14 +137,15 @@ exports.createVehicle = async (req, res) => {
       model: req.body.model.trim(),
       licensePlate: normalizedPlate,
       year,
-      status: req.body.status || 'In Service',
+      status: req.body.status || 'Available',
       fuelType: req.body.fuelType,
       onboardEquipment,
       vehiclePicture
     };
 
-    // Only add assignedDriver if it's provided and not empty
-    if (req.body.assignedDriver && req.body.assignedDriver.trim() !== '') {
+    // Check if driver is assigned
+    if (req.body.assignedDriver) {
+      // Check if driver exists and is valid
       const driver = await User.findById(req.body.assignedDriver);
       if (!driver) {
         return res.status(400).json({
@@ -151,6 +159,20 @@ exports.createVehicle = async (req, res) => {
           message: 'Assigned user is not a driver'
         });
       }
+
+      // Check if driver is already assigned to another vehicle
+      const existingAssignment = await Vehicle.findOne({ 
+        assignedDriver: req.body.assignedDriver,
+        _id: { $ne: req.params.id } // Exclude current vehicle when updating
+      });
+
+      if (existingAssignment) {
+        return res.status(400).json({
+          success: false,
+          message: 'This driver is already assigned to another vehicle'
+        });
+      }
+
       vehicleData.assignedDriver = req.body.assignedDriver;
     }
 
@@ -177,12 +199,11 @@ exports.createVehicle = async (req, res) => {
 // @access  Private/FleetManager
 exports.updateVehicle = async (req, res) => {
   try {
-    console.log('Update Vehicle Request:', {
-      vehicleId: req.params.id,
-      body: req.body
-    });
-
-    // 1. Check if vehicle exists
+    console.log('Update vehicle request received for ID:', req.params.id);
+    console.log('Request body:', req.body);
+    console.log('Request file:', req.file);
+    
+    // 1. Find existing vehicle
     const vehicle = await Vehicle.findById(req.params.id);
     if (!vehicle) {
       return res.status(404).json({
@@ -191,106 +212,149 @@ exports.updateVehicle = async (req, res) => {
       });
     }
 
-    // 2. Create update data object
-    const updateData = { ...req.body };
+    // 2. Validate required fields if they are being updated
+    const updateData = {};
+    const requiredFields = ['brand', 'model', 'licensePlate', 'year', 'fuelType'];
+    
+    for (const field of requiredFields) {
+      if (req.body[field]) {
+        updateData[field] = req.body[field];
+      }
+    }
 
-    // 3. Handle license plate if provided
-    if (updateData.licensePlate) {
-      const normalizedPlate = updateData.licensePlate.trim().toUpperCase();
+    // Handle mileage update
+    if ('mileage' in req.body) {
+      const mileage = parseInt(req.body.mileage);
+      if (!isNaN(mileage) && mileage >= 0) {
+        updateData.mileage = mileage;
+      } else if (req.body.mileage === '' || req.body.mileage === null) {
+        updateData.mileage = 0;
+      }
+    }
+
+    // Handle assignedDriver - check if the field exists in the form data
+    if ('assignedDriver' in req.body) {
+      // If assignedDriver is empty string or null, remove the driver assignment
+      if (!req.body.assignedDriver || req.body.assignedDriver === 'null' || req.body.assignedDriver === '') {
+        updateData.assignedDriver = null;
+      } else {
+        // Check if driver exists and is valid
+        const driver = await User.findById(req.body.assignedDriver);
+        if (!driver) {
+          return res.status(400).json({
+            success: false,
+            message: 'Assigned driver not found'
+          });
+        }
+        if (driver.role !== 'Driver') {
+          return res.status(400).json({
+            success: false,
+            message: 'Assigned user is not a driver'
+          });
+        }
+
+        // Check if driver is already assigned to another vehicle
+        const existingAssignment = await Vehicle.findOne({ 
+          assignedDriver: req.body.assignedDriver,
+          _id: { $ne: req.params.id }
+        });
+
+        if (existingAssignment) {
+          return res.status(400).json({
+            success: false,
+            message: 'This driver is already assigned to another vehicle'
+          });
+        }
+        updateData.assignedDriver = req.body.assignedDriver;
+      }
+    }
+
+    // 3. Check for duplicate vehicle with same brand, model and license plate
+    if (req.body.licensePlate || req.body.brand || req.body.model) {
+      const normalizedPlate = req.body.licensePlate ? req.body.licensePlate.trim().toUpperCase() : vehicle.licensePlate;
+      const normalizedBrand = req.body.brand ? req.body.brand.trim() : vehicle.brand;
+      const normalizedModel = req.body.model ? req.body.model.trim() : vehicle.model;
+      
       const existingVehicle = await Vehicle.findOne({
         licensePlate: normalizedPlate,
+        brand: { $regex: new RegExp(`^${normalizedBrand}$`, 'i') },
+        model: { $regex: new RegExp(`^${normalizedModel}$`, 'i') },
         _id: { $ne: req.params.id }
       });
-      
+
       if (existingVehicle) {
         return res.status(400).json({
           success: false,
-          message: `Vehicle with license plate ${normalizedPlate} already exists`
+          message: `Vehicle with brand "${normalizedBrand}", model "${normalizedModel}" and license plate "${normalizedPlate}" already exists`
         });
       }
-      updateData.licensePlate = normalizedPlate;
-    }
-
-    // 4. Handle driver assignment
-    if (updateData.hasOwnProperty('assignedDriver')) {
-      if (updateData.assignedDriver && updateData.assignedDriver.trim() !== '') {
-        const driver = await User.findById(updateData.assignedDriver);
-        if (!driver || driver.role !== 'Driver') {
-          return res.status(400).json({
-            success: false,
-            message: 'Invalid driver assignment'
-          });
-        }
-      } else {
-        updateData.assignedDriver = null;
+      
+      if (req.body.licensePlate) {
+        updateData.licensePlate = normalizedPlate;
+      }
+      if (req.body.brand) {
+        updateData.brand = normalizedBrand;
+      }
+      if (req.body.model) {
+        updateData.model = normalizedModel;
       }
     }
 
-    // 5. Handle file upload
+    // 4. Handle status update
+    if (req.body.status) {
+      const validStatuses = ['Available', 'Under Maintenance', 'Out of Service'];
+      if (!validStatuses.includes(req.body.status)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid status. Must be one of: ${validStatuses.join(', ')}`
+        });
+      }
+      updateData.status = req.body.status;
+    }
+
+    // 5. Handle file upload if present
     if (req.file) {
+      console.log('Vehicle picture file uploaded:', req.file);
       updateData.vehiclePicture = req.file.filename;
     }
-
-    // 6. Update the vehicle
-    const updatedVehicle = await Vehicle.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      {
-        new: true,
-        runValidators: true
+    
+    // 6. Handle onboard equipment
+    if (req.body.onboardEquipment) {
+      let equipment = [];
+      if (Array.isArray(req.body.onboardEquipment)) {
+        equipment = req.body.onboardEquipment;
+      } else if (req.body['onboardEquipment[]']) {
+        equipment = Array.isArray(req.body['onboardEquipment[]']) 
+          ? req.body['onboardEquipment[]'] 
+          : [req.body['onboardEquipment[]']];
+      } else {
+        equipment = [req.body.onboardEquipment];
       }
-    ).populate('assignedDriver', 'fullName email phone');
-
-    if (!updatedVehicle) {
-      return res.status(404).json({
-        success: false,
-        message: 'Vehicle not found after update'
-      });
+      updateData.onboardEquipment = equipment;
     }
 
-    res.json({
+    console.log('Final update data:', updateData);
+
+    // 7. Update the vehicle
+    const updatedVehicle = await Vehicle.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateData },
+      { new: true, runValidators: true }
+    ).populate('assignedDriver', 'fullName email phone');
+
+    console.log('Vehicle updated successfully');
+    
+    res.status(200).json({
       success: true,
-      message: 'Vehicle updated successfully',
       data: updatedVehicle
     });
 
   } catch (error) {
-    console.error('Error in updateVehicle:', {
-      message: error.message,
-      stack: error.stack,
-      name: error.name,
-      code: error.code
-    });
-
-    // Handle validation errors
-    if (error.name === 'ValidationError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation Error',
-        errors: Object.values(error.errors).map(err => err.message)
-      });
-    }
-
-    // Handle invalid ID format
-    if (error.name === 'CastError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid ID format'
-      });
-    }
-
-    // Handle duplicate key errors
-    if (error.code === 11000) {
-      return res.status(400).json({
-        success: false,
-        message: 'Duplicate field value entered'
-      });
-    }
-
+    console.error('Error updating vehicle:', error);
     res.status(500).json({
       success: false,
       message: 'Error updating vehicle',
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+      error: error.message
     });
   }
 };
@@ -328,34 +392,40 @@ exports.deleteVehicle = async (req, res) => {
 // @access  Private/FleetManager
 exports.getDrivers = async (req, res) => {
   try {
-    // Get all drivers
-    const drivers = await User.find({ role: 'Driver' }).select('fullName email phone');
+    // Get all drivers with more details
+    const drivers = await User.find({ role: 'Driver' })
+      .select('fullName email phone profilePicture');
     
-    // If assignment status is requested, check which drivers are assigned
-    if (req.query.includeAssignmentStatus) {
-      // Get all vehicles with assigned drivers
-      const vehicles = await Vehicle.find({ assignedDriver: { $ne: null } })
-        .select('assignedDriver');
-      
-      // Create a set of assigned driver IDs
-      const assignedDriverIds = new Set(vehicles.map(v => v.assignedDriver.toString()));
-      
-      // Add assignment status to each driver
-      const driversWithStatus = drivers.map(driver => ({
-        ...driver.toObject(),
-        isAssigned: assignedDriverIds.has(driver._id.toString())
-      }));
-      
-      return res.json({
-        success: true,
-        data: driversWithStatus
-      });
-    }
+    // Get all vehicles with assigned drivers
+    const vehicles = await Vehicle.find({ assignedDriver: { $ne: null } })
+      .select('assignedDriver brand model licensePlate')
+      .populate('assignedDriver', '_id');
     
-    // Return drivers without assignment status
+    // Create a map of assigned drivers with their vehicle details
+    const assignedDriversMap = new Map();
+    vehicles.forEach(vehicle => {
+      if (vehicle.assignedDriver) {
+        assignedDriversMap.set(vehicle.assignedDriver._id.toString(), {
+          vehicleInfo: `${vehicle.brand} ${vehicle.model} (${vehicle.licensePlate})`
+        });
+      }
+    });
+    
+    // Add assignment status and vehicle info to each driver
+    const driversWithStatus = drivers.map(driver => {
+      const driverObj = driver.toObject();
+      const assignedVehicle = assignedDriversMap.get(driver._id.toString());
+      
+      return {
+        ...driverObj,
+        isAssigned: !!assignedVehicle,
+        assignedVehicleInfo: assignedVehicle ? assignedVehicle.vehicleInfo : null
+      };
+    });
+    
     return res.json({
       success: true,
-      data: drivers
+      data: driversWithStatus
     });
   } catch (error) {
     console.error('Error in getDrivers:', error);
@@ -513,7 +583,7 @@ exports.getAvailableDrivers = async (req, res) => {
 exports.getAssignedVehicle = async (req, res) => {
   try {
     const vehicle = await Vehicle.findOne({ assignedDriver: req.user.id })
-      .select('brand model licensePlate year status mileage lastMaintenance');
+      .select('brand model licensePlate year status mileage lastMaintenance fuelType');
 
     if (!vehicle) {
       return res.status(404).json({

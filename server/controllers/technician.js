@@ -10,44 +10,71 @@ exports.getAssignedContracts = asyncHandler(async (req, res, next) => {
   console.log('Getting assigned contracts for technician:', {
     userId: req.user._id || req.user.id,
     userRole: req.user.role,
-    includeCompleted: req.query.includeCompleted === 'true'
+    includeCompleted: req.query.includeCompleted === 'true',
+    status: req.query.status, // Log the status filter
+    page: req.query.page,
+    limit: req.query.limit
   });
 
   try {
+    // Parse pagination parameters
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 5;
+    const skipAmount = (page - 1) * limit;
+
+    console.log('Pagination parameters:', { page, limit, skip: skipAmount });
+
     const query = {
       technician: req.user._id || req.user.id,
     };
 
-    // Only include active contracts if includeCompleted is not true
-    if (req.query.includeCompleted !== 'true') {
-      query.status = { $in: ['pending', 'in progress'] };
+    // If a specific status filter is provided, use it
+    if (req.query.status) {
+      query.status = req.query.status;
+    }
+    // Otherwise only include active contracts if includeCompleted is not true
+    else if (req.query.includeCompleted !== 'true') {
+      query.status = { $in: ['pending', 'in_progress'] };
+    }
+    
+    // Add type filter if provided
+    if (req.query.type) {
+      query.type = req.query.type;
     }
 
     console.log('Query:', JSON.stringify(query));
-
+    
+    // Get total count for pagination
+    const totalCount = await MaintenanceContract.countDocuments(query);
+    
+    // Then fetch the paginated data
     const contracts = await MaintenanceContract.find(query)
       .populate({
         path: 'vehicle',
         select: 'brand model licensePlate'
       })
-      .sort('-createdAt');
+      .sort('-createdAt')
+      .skip(skipAmount)
+      .limit(limit);
 
     // Log the contracts for debugging
     console.log('Found contracts:', {
-      count: contracts.length,
-      query: query,
+      returnedCount: contracts.length,
+      totalCount: totalCount,
+      page,
+      limit,
+      skip: skipAmount,
       contracts: contracts.map(c => ({
         id: c._id,
         vehicle: c.vehicle?.licensePlate,
         status: c.status,
-        technician: c.technician.toString(),
-        statusMatch: ['pending', 'in progress'].includes(c.status.toLowerCase())
+        type: c.type
       }))
     });
 
     res.status(200).json({
       success: true,
-      count: contracts.length,
+      count: totalCount,
       data: contracts
     });
   } catch (error) {
@@ -74,8 +101,10 @@ exports.updateContractStatus = async (req, res) => {
     }
 
     // Validate status value
-    const validStatuses = ['pending', 'in progress', 'completed'];
-    if (!validStatuses.includes(status.toLowerCase())) {
+    const validStatuses = ['pending', 'in_progress', 'completed', 'cancelled'];
+    const normalizedStatus = status.toLowerCase().replace(/[\s-]/g, '_'); // Replace spaces and hyphens with underscores
+    
+    if (!validStatuses.includes(normalizedStatus)) {
       return res.status(400).json({
         error: `Invalid status value. Must be one of: ${validStatuses.join(', ')}`
       });
@@ -94,7 +123,7 @@ exports.updateContractStatus = async (req, res) => {
 
     // Create work log entry
     const workLog = {
-      status: status.toLowerCase(),
+      status: normalizedStatus,
       description: workDescription,
       date: new Date(),
       technician: req.user._id
@@ -118,7 +147,7 @@ exports.updateContractStatus = async (req, res) => {
 
     // Update contract with new status and work log
     const updateData = {
-      $set: { status: status.toLowerCase() },
+      $set: { status: normalizedStatus },
       $push: { 
         workLogs: workLog,
         // Also add attachments to the main contract if present
@@ -129,7 +158,7 @@ exports.updateContractStatus = async (req, res) => {
     };
 
     // If status is completed, set completion date
-    if (status.toLowerCase() === 'completed') {
+    if (normalizedStatus === 'completed') {
       updateData.$set.completionDate = new Date();
     }
 
@@ -174,7 +203,7 @@ exports.getCompletedContracts = asyncHandler(async (req, res, next) => {
 
   const contracts = await MaintenanceContract.find({
     technician: req.user.id,
-    status: 'Completed'
+    status: 'completed'
   })
     .populate('vehicle', 'brand model licensePlate')
     .sort('-completionDate')
@@ -183,7 +212,7 @@ exports.getCompletedContracts = asyncHandler(async (req, res, next) => {
 
   const total = await MaintenanceContract.countDocuments({
     technician: req.user.id,
-    status: 'Completed'
+    status: 'completed'
   });
 
   res.status(200).json({

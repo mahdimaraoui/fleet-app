@@ -24,10 +24,6 @@ const FuelLogSchema = new mongoose.Schema({
     type: Number,
     required: [true, 'Please add the fuel volume']
   },
-  pricePerLiter: {
-    type: Number,
-    required: [true, 'Please add the price per liter']
-  },
   totalCost: {
     type: Number,
     required: [true, 'Please add the total cost']

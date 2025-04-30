@@ -9,7 +9,7 @@ const Incident = require('../models/Incident');
 // @access  Private/Driver
 exports.getAssignedVehicle = asyncHandler(async (req, res, next) => {
   const vehicle = await Vehicle.findOne({ assignedDriver: req.user.id })
-    .select('brand model licensePlate year status mileage lastMaintenance');
+    .select('brand model licensePlate year status mileage lastMaintenance vehiclePicture');
 
   if (!vehicle) {
     return res.status(404).json({
@@ -24,60 +24,60 @@ exports.getAssignedVehicle = asyncHandler(async (req, res, next) => {
   });
 });
 
-// @desc    Get driver's statistics
-// @route   GET /api/drivers/stats
-// @access  Private/Driver
-exports.getDriverStats = asyncHandler(async (req, res, next) => {
-  const vehicle = await Vehicle.findOne({ assignedDriver: req.user.id });
+/**
+ * @desc    Get driver's dashboard statistics
+ * @route   GET /api/drivers/me/stats
+ * @access  Private (Driver)
+ */
+exports.getDriverStats = asyncHandler(async (req, res) => {
+  const driverId = req.user.id;
 
-  if (!vehicle) {
-    return res.status(404).json({
-      success: false,
-      message: 'No vehicle assigned'
-    });
-  }
+  // Get assigned vehicle
+  const vehicle = await Vehicle.findOne({ assignedDriver: driverId })
+    .select('brand model licensePlate fuelType')
+    .lean();
 
-  // Get fuel logs for the last 30 days
+  // Get fuel logs from last 30 days
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const fuelLogs = await FuelLog.find({
-    vehicle: vehicle._id,
+    vehicle: vehicle?._id,
     date: { $gte: thirtyDaysAgo }
-  });
+  }).lean();
 
-  // Get incidents for the last 30 days
+  // Calculate fuel statistics
+  const fuelStats = {
+    totalCost: 0,
+    totalVolume: 0,
+    averageCostPerLiter: 0
+  };
+
+  if (fuelLogs.length > 0) {
+    fuelStats.totalCost = fuelLogs.reduce((sum, log) => sum + log.totalCost, 0);
+    fuelStats.totalVolume = fuelLogs.reduce((sum, log) => sum + log.volume, 0);
+    fuelStats.averageCostPerLiter = fuelStats.totalCost / fuelStats.totalVolume;
+  }
+
+  // Get incidents from last 30 days
   const incidents = await Incident.find({
-    vehicle: vehicle._id,
+    vehicle: vehicle?._id,
     date: { $gte: thirtyDaysAgo }
-  });
+  }).lean();
 
-  // Calculate statistics
-  const totalFuelCost = fuelLogs.reduce((sum, log) => sum + log.totalCost, 0);
-  const totalFuelVolume = fuelLogs.reduce((sum, log) => sum + log.volume, 0);
-  const incidentsByType = incidents.reduce((acc, incident) => {
-    acc[incident.type] = (acc[incident.type] || 0) + 1;
-    return acc;
-  }, {});
+  // Calculate incident statistics
+  const incidentStats = {
+    total: incidents.length,
+    resolved: incidents.filter(inc => inc.status === 'Resolved').length,
+    pending: incidents.filter(inc => inc.status === 'Pending').length
+  };
 
   res.status(200).json({
     success: true,
     data: {
-      vehicle: {
-        brand: vehicle.brand,
-        model: vehicle.model,
-        licensePlate: vehicle.licensePlate,
-        currentMileage: vehicle.mileage
-      },
-      fuelStats: {
-        totalCost: totalFuelCost,
-        totalVolume: totalFuelVolume,
-        averageCostPerLiter: totalFuelVolume ? totalFuelCost / totalFuelVolume : 0
-      },
-      incidentStats: {
-        total: incidents.length,
-        byType: incidentsByType
-      }
+      vehicle,
+      fuelStats,
+      incidentStats
     }
   });
 });

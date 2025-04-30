@@ -4,13 +4,17 @@ const {
   getUser,
   createUser,
   updateUser,
-  deleteUser
+  deleteUser,
+  getTechnicians
 } = require('../controllers/users');
 
 const { protect, authorize } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 
 const router = express.Router();
+
+// Get all technicians
+router.get('/technicians', protect, getTechnicians);
 
 router
   .route('/')

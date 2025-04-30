@@ -2,11 +2,20 @@ const asyncHandler = require('../middleware/async');
 const ErrorResponse = require('../utils/errorResponse');
 const FuelLog = require('../models/FuelLog');
 const Vehicle = require('../models/Vehicle');
+const MaintenanceSchedule = require('../models/MaintenanceSchedule');
 
 // @desc    Get all fuel logs
 // @route   GET /api/fuel-logs
 // @access  Private (Fleet Manager, Driver)
 exports.getFuelLogs = asyncHandler(async (req, res) => {
+  // Prevent technicians from accessing fuel logs
+  if (req.user.role === 'Technician') {
+    return res.status(403).json({
+      success: false,
+      message: 'Technicians are not authorized to access fuel logs'
+    });
+  }
+
   let query;
 
   // If user is a driver, only show their vehicle's fuel logs
@@ -68,6 +77,14 @@ exports.getFuelLogs = asyncHandler(async (req, res) => {
 // @route   GET /api/fuel-logs/:id
 // @access  Private (Fleet Manager, Driver)
 exports.getFuelLog = asyncHandler(async (req, res) => {
+  // Prevent technicians from accessing fuel logs
+  if (req.user.role === 'Technician') {
+    return res.status(403).json({
+      success: false,
+      message: 'Technicians are not authorized to access fuel logs'
+    });
+  }
+
   const fuelLog = await FuelLog.findById(req.params.id).populate({
     path: 'vehicle',
     select: 'brand model licensePlate'
@@ -115,10 +132,10 @@ exports.createFuelLog = asyncHandler(async (req, res) => {
   req.body.driver = req.user._id;
 
   // Validate odometer reading
-  if (vehicle.mileage && req.body.odometerReading <= vehicle.mileage) {
+  if (req.body.odometerReading <= vehicle.mileage) {
     return res.status(400).json({
       success: false,
-      message: 'Odometer reading must be greater than the current vehicle mileage'
+      message: `Odometer reading must be greater than the current vehicle mileage (${vehicle.mileage})`
     });
   }
 
@@ -126,13 +143,21 @@ exports.createFuelLog = asyncHandler(async (req, res) => {
   const fuelLog = await FuelLog.create(req.body);
 
   // Update vehicle mileage
-  await Vehicle.findByIdAndUpdate(vehicle._id, {
+  const updatedVehicle = await Vehicle.findByIdAndUpdate(vehicle._id, {
     mileage: req.body.odometerReading
+  }, {
+    new: true,
+    runValidators: true
   });
+
+  // Return populated fuel log
+  const populatedFuelLog = await FuelLog.findById(fuelLog._id)
+    .populate('vehicle', 'brand model licensePlate mileage')
+    .populate('driver', 'fullName');
 
   res.status(201).json({
     success: true,
-    data: fuelLog
+    data: populatedFuelLog
   });
 });
 
@@ -177,21 +202,38 @@ exports.updateFuelLog = asyncHandler(async (req, res) => {
 // @route   DELETE /api/fuel-logs/:id
 // @access  Private (Fleet Manager)
 exports.deleteFuelLog = asyncHandler(async (req, res) => {
-  const fuelLog = await FuelLog.findById(req.params.id);
+  try {
+    const fuelLog = await FuelLog.findById(req.params.id);
 
-  if (!fuelLog) {
-    return res.status(404).json({
+    if (!fuelLog) {
+      return res.status(404).json({
+        success: false,
+        message: 'Fuel log not found'
+      });
+    }
+
+    // Only Fleet Manager can delete records
+    if (req.user.role !== 'Fleet Manager') {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to delete fuel logs'
+      });
+    }
+
+    await FuelLog.deleteOne({ _id: fuelLog._id });
+
+    res.status(200).json({
+      success: true,
+      data: {}
+    });
+  } catch (err) {
+    console.error('Error in deleteFuelLog:', err);
+    res.status(500).json({
       success: false,
-      message: 'Fuel log not found'
+      message: 'Server Error',
+      error: err.message
     });
   }
-
-  await fuelLog.deleteOne();
-
-  res.status(200).json({
-    success: true,
-    data: {}
-  });
 });
 
 // @desc    Get recent fuel logs for a driver
@@ -221,4 +263,34 @@ exports.getRecentFuelLogs = asyncHandler(async (req, res) => {
     count: fuelLogs.length,
     data: fuelLogs
   });
+});
+
+// @desc    Get fuel logs for a specific vehicle
+// @route   GET /api/fuel-logs/vehicle/:vehicleId
+// @access  Private (Fleet Manager, Driver)
+exports.getFuelLogsByVehicle = asyncHandler(async (req, res) => {
+  // Prevent technicians from accessing fuel logs
+  if (req.user.role === 'Technician') {
+    return res.status(403).json({
+      success: false,
+      message: 'Technicians are not authorized to access fuel logs'
+    });
+  }
+
+  try {
+    const fuelLogs = await FuelLog.find({ vehicle: req.params.vehicleId })
+      .populate('driver', 'fullName')
+      .sort('-date');
+
+    res.json({
+      success: true,
+      data: fuelLogs
+    });
+  } catch (err) {
+    console.error('Error fetching vehicle fuel logs:', err);
+    res.status(500).json({
+      success: false,
+      error: 'Error fetching fuel logs'
+    });
+  }
 }); 

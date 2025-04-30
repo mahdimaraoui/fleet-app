@@ -55,62 +55,80 @@ const attachmentSchema = new mongoose.Schema({
 
 const MaintenanceContractSchema = new mongoose.Schema({
   vehicle: {
-    type: mongoose.Schema.ObjectId,
+    type: mongoose.Schema.Types.ObjectId,
     ref: 'Vehicle',
-    required: [true, 'Please add a vehicle']
-  },
-  technician: {
-    type: mongoose.Schema.ObjectId,
-    ref: 'User',
-    required: [true, 'Please assign a technician']
+    required: [true, 'Vehicle is required']
   },
   type: {
     type: String,
-    required: [true, 'Please specify maintenance type'],
-    enum: ['preventive', 'corrective', 'inspection']
+    enum: ['preventive', 'corrective'],
+    required: [true, 'Maintenance type is required']
   },
   description: {
     type: String,
-    required: [true, 'Please add a description']
+    required: [true, 'Description is required'],
+    minlength: [10, 'Description must be at least 10 characters']
   },
   priority: {
     type: String,
-    required: [true, 'Please specify priority level'],
-    enum: ['low', 'medium', 'high', 'urgent'],
-    default: 'medium'
-  },
-  status: {
-    type: String,
-    required: [true, 'Please specify status'],
-    enum: ['pending', 'in-progress', 'completed', 'cancelled'],
-    default: 'pending'
-  },
-  estimatedCost: {
-    type: Number,
-    min: 0
-  },
-  actualCost: {
-    type: Number,
-    min: 0
+    enum: ['low', 'medium', 'high'],
+    required: [true, 'Priority level is required']
   },
   startDate: {
     type: Date,
-    required: [true, 'Please add a start date']
+    required: [true, 'Start date is required']
+  },
+  technician: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: [true, 'Technician is required']
+  },
+  status: {
+    type: String,
+    enum: ['pending', 'in_progress', 'completed', 'cancelled'],
+    default: 'pending'
+  },
+  actualCost: {
+    type: Number,
+    min: [0, 'Repair cost cannot be negative'],
+    default: 0
   },
   completionDate: {
     type: Date
   },
   workLogs: [workLogSchema],
-  attachments: [attachmentSchema]
+  attachments: [attachmentSchema],
+  workDescription: {
+    type: String,
+    default: ''
+  },
+  notes: {
+    type: String,
+    default: ''
+  },
+  maintenanceScheduleId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'MaintenanceSchedule',
+    default: null
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  },
+  updatedAt: {
+    type: Date,
+    default: Date.now
+  }
 }, {
   timestamps: true,
   toJSON: { virtuals: true },
   toObject: { virtuals: true }
 });
 
-// Add index for better query performance
+// Add index for efficient querying
 MaintenanceContractSchema.index({ vehicle: 1, startDate: -1 });
-MaintenanceContractSchema.index({ technician: 1, status: 1 });
+MaintenanceContractSchema.index({ status: 1 });
+MaintenanceContractSchema.index({ technician: 1 });
 
 // Middleware to validate technician role
 MaintenanceContractSchema.pre('save', async function(next) {
@@ -123,6 +141,7 @@ MaintenanceContractSchema.pre('save', async function(next) {
       return next(error);
     }
   }
+  this.updatedAt = Date.now();
   next();
 });
 

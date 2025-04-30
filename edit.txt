@@ -1,0 +1,2 @@
+// Trying with basic text edit
+exports.getAssignedContracts = asyncHandler(async (req, res, next) => {

@@ -30,15 +30,19 @@ const VehicleSchema = new mongoose.Schema({
     min: [1900, 'Year must be 1900 or later'],
     max: [new Date().getFullYear(), 'Year cannot be in the future']
   },
+  mileage: {
+    type: Number,
+    default: 0,
+    min: [0, 'Mileage cannot be negative']
+  },
   assignedDriver: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    default: null
+    ref: 'User'
   },
   status: {
     type: String,
-    enum: ['In Service', 'Under Maintenance', 'Out of Service'],
-    default: 'In Service'
+    enum: ['Available', 'Under Maintenance', 'Out of Service'],
+    default: 'Available'
   },
   fuelType: {
     type: String,
@@ -54,7 +58,16 @@ const VehicleSchema = new mongoose.Schema({
     enum: ['GPS', 'Radio', 'Dashcam', 'Air Conditioning', 'Bluetooth']
   }]
 }, {
-  timestamps: true
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
+});
+
+// Virtual field for maintenance contracts
+VehicleSchema.virtual('maintenanceContracts', {
+  ref: 'MaintenanceContract',
+  localField: '_id',
+  foreignField: 'vehicle'
 });
 
 // Pre-save middleware to normalize license plate

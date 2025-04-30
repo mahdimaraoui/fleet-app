@@ -282,7 +282,7 @@ exports.deleteMaintenanceRecord = async (req, res) => {
       });
     }
     
-    await maintenance.deleteOne();
+    await Maintenance.findByIdAndDelete(req.params.id);
     
     res.status(200).json({
       success: true,

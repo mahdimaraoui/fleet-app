@@ -36,9 +36,11 @@ const vehicleRoutes = require('./routes/vehicles');
 const maintenanceRoutes = require('./routes/maintenance');
 const maintenanceContractsRoutes = require('./routes/maintenanceContracts');
 const maintenanceReportsRoutes = require('./routes/maintenanceReports');
+const maintenanceSchedulesRoutes = require('./routes/maintenanceSchedules');
 const driverRoutes = require('./routes/drivers');
 const fuelLogRoutes = require('./routes/fuelLogs');
 const incidentRoutes = require('./routes/incidents');
+const vehicleLocationRoutes = require('./routes/vehicleLocations');
 
 // Mount routers
 app.use('/api/auth', authRoutes);
@@ -47,9 +49,11 @@ app.use('/api/vehicles', vehicleRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/maintenance-contracts', maintenanceContractsRoutes);
 app.use('/api/maintenance-reports', maintenanceReportsRoutes);
+app.use('/api/maintenance-schedules', maintenanceSchedulesRoutes);
 app.use('/api/drivers', driverRoutes);
 app.use('/api/fuel-logs', fuelLogRoutes);
 app.use('/api/incidents', incidentRoutes);
+app.use('/api/vehicle-locations', vehicleLocationRoutes);
 
 const PORT = process.env.PORT || 5000;
 
