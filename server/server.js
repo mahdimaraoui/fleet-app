@@ -55,9 +55,19 @@ app.use('/api/fuel-logs', fuelLogRoutes);
 app.use('/api/incidents', incidentRoutes);
 app.use('/api/vehicle-locations', vehicleLocationRoutes);
 
+// Serve static assets in production
+if (process.env.NODE_ENV === 'production') {
+  // Set static folder
+  app.use(express.static(path.join(__dirname, '../client/build')));
+
+  app.get('*', (req, res) => {
+    res.sendFile(path.resolve(__dirname, '../client/build', 'index.html'));
+  });
+}
+
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   console.log(`Files being served from: ${uploadsDir}`);
 }); 

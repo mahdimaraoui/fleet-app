@@ -60,6 +60,51 @@ This will start both the backend server (on port 5000) and the frontend dev serv
 4. Add vehicles to the fleet
 5. Assign drivers to vehicles
 
+## Deployment to Heroku
+
+### Prerequisites
+
+- Heroku CLI installed
+- Git repository initialized and committed
+- MongoDB Atlas account (for database hosting)
+
+### Deployment Steps
+
+1. Login to Heroku:
+```
+heroku login
+```
+
+2. Create a new Heroku app:
+```
+heroku create your-app-name
+```
+
+3. Set up environment variables:
+```
+heroku config:set NODE_ENV=production
+heroku config:set JWT_SECRET=your_jwt_secret_here
+heroku config:set JWT_EXPIRE=30d
+heroku config:set MONGO_URI=your_mongodb_atlas_connection_string
+```
+
+4. Push to Heroku:
+```
+git push heroku main
+```
+
+5. Open the deployed app:
+```
+heroku open
+```
+
+### Troubleshooting Heroku Deployment
+
+- View logs: `heroku logs --tail`
+- Restart the app: `heroku restart`
+- Check build status: `heroku builds`
+- Run the app locally with Heroku configuration: `heroku local web`
+
 ## API Endpoints
 
 ### Authentication
