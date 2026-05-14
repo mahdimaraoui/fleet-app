@@ -26,6 +26,21 @@ exports.getIncidents = asyncHandler(async (req, res) => {
     query = Incident.find();
   }
 
+  // Handle search functionality
+  if (req.query.search) {
+    const searchTerm = req.query.search;
+    // Search in multiple fields with case-insensitive matching
+    query = query.find({
+      $or: [
+        { type: { $regex: searchTerm, $options: 'i' } },
+        { location: { $regex: searchTerm, $options: 'i' } },
+        { description: { $regex: searchTerm, $options: 'i' } },
+        { severity: { $regex: searchTerm, $options: 'i' } },
+        { status: { $regex: searchTerm, $options: 'i' } }
+      ]
+    });
+  }
+
   // Add pagination
   const page = parseInt(req.query.page, 10) || 1;
   const limit = parseInt(req.query.limit, 10) || 10;
@@ -67,6 +82,7 @@ exports.getIncidents = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     count: incidents.length,
+    total: total,
     pagination,
     data: incidents
   });

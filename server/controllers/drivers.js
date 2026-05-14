@@ -68,8 +68,12 @@ exports.getDriverStats = asyncHandler(async (req, res) => {
   // Calculate incident statistics
   const incidentStats = {
     total: incidents.length,
-    resolved: incidents.filter(inc => inc.status === 'Resolved').length,
-    pending: incidents.filter(inc => inc.status === 'Pending').length
+    resolved: incidents.filter(inc => 
+      inc.status.toLowerCase() === 'resolved'
+    ).length,
+    pending: incidents.filter(inc => 
+      inc.status.toLowerCase() === 'pending'
+    ).length
   };
 
   res.status(200).json({
@@ -124,6 +128,34 @@ exports.getRecentIncidents = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({
     success: true,
+    data: incidents
+  });
+});
+
+// @desc    Get driver's resolved incidents (for notifications)
+// @route   GET /api/drivers/incidents/resolved
+// @access  Private/Driver
+exports.getResolvedIncidents = asyncHandler(async (req, res, next) => {
+  // Get incidents reported by this driver that have been recently resolved
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const incidents = await Incident.find({ 
+    driver: req.user.id,
+    status: { $regex: new RegExp('resolved', 'i') }, // Case-insensitive match for 'resolved'
+    // Only get incidents resolved in the last 30 days
+    // Use resolvedAt if it exists, otherwise fall back to updatedAt
+    $or: [
+      { resolvedAt: { $gte: thirtyDaysAgo } },
+      { updatedAt: { $gte: thirtyDaysAgo } }
+    ]
+  })
+  .sort('-resolvedAt -updatedAt') // Sort by resolvedAt first, then updatedAt
+  .populate('vehicle', 'licensePlate make model brand');
+
+  res.status(200).json({
+    success: true,
+    count: incidents.length,
     data: incidents
   });
 }); 

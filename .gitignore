@@ -4,4 +4,3 @@ build/
 .DS_Store
 npm-debug.log*
 .vscode/
-server/uploads/

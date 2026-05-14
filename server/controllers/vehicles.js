@@ -21,6 +21,16 @@ exports.getVehicles = async (req, res) => {
     if (req.query.fuelType) {
       query.fuelType = req.query.fuelType;
     }
+    
+    // Add search functionality
+    if (req.query.search) {
+      const searchTerm = req.query.search;
+      query.$or = [
+        { licensePlate: { $regex: searchTerm, $options: 'i' } },
+        { brand: { $regex: searchTerm, $options: 'i' } },
+        { model: { $regex: searchTerm, $options: 'i' } }
+      ];
+    }
 
     const total = await Vehicle.countDocuments(query);
     const vehicles = await Vehicle.find(query)
@@ -79,21 +89,19 @@ exports.getVehicle = async (req, res) => {
 // @access  Private/FleetManager
 exports.createVehicle = async (req, res) => {
   try {
-    // 1. Check if vehicle with same brand, model and license plate exists
+    // 1. Check if vehicle with same license plate exists (regardless of brand/model)
     const normalizedPlate = req.body.licensePlate.trim().toUpperCase();
     const normalizedBrand = req.body.brand.trim();
     const normalizedModel = req.body.model.trim();
     
     const existingVehicle = await Vehicle.findOne({ 
-      licensePlate: normalizedPlate,
-      brand: { $regex: new RegExp(`^${normalizedBrand}$`, 'i') },
-      model: { $regex: new RegExp(`^${normalizedModel}$`, 'i') }
+      licensePlate: normalizedPlate
     });
     
     if (existingVehicle) {
       return res.status(400).json({
         success: false,
-        message: `Vehicle with brand "${normalizedBrand}", model "${normalizedModel}" and license plate "${normalizedPlate}" already exists`
+        message: `Vehicle with license plate "${normalizedPlate}" already exists`
       });
     }
 
@@ -142,6 +150,16 @@ exports.createVehicle = async (req, res) => {
       onboardEquipment,
       vehiclePicture
     };
+
+    // Handle mileage field
+    if ('mileage' in req.body) {
+      const mileage = parseInt(req.body.mileage);
+      if (!isNaN(mileage) && mileage >= 0) {
+        vehicleData.mileage = mileage;
+      } else if (req.body.mileage === '' || req.body.mileage === null) {
+        vehicleData.mileage = 0;
+      }
+    }
 
     // Check if driver is assigned
     if (req.body.assignedDriver) {
@@ -269,23 +287,21 @@ exports.updateVehicle = async (req, res) => {
       }
     }
 
-    // 3. Check for duplicate vehicle with same brand, model and license plate
-    if (req.body.licensePlate || req.body.brand || req.body.model) {
-      const normalizedPlate = req.body.licensePlate ? req.body.licensePlate.trim().toUpperCase() : vehicle.licensePlate;
+    // 3. Check for duplicate vehicle with same license plate
+    if (req.body.licensePlate) {
+      const normalizedPlate = req.body.licensePlate.trim().toUpperCase();
       const normalizedBrand = req.body.brand ? req.body.brand.trim() : vehicle.brand;
       const normalizedModel = req.body.model ? req.body.model.trim() : vehicle.model;
       
       const existingVehicle = await Vehicle.findOne({
         licensePlate: normalizedPlate,
-        brand: { $regex: new RegExp(`^${normalizedBrand}$`, 'i') },
-        model: { $regex: new RegExp(`^${normalizedModel}$`, 'i') },
         _id: { $ne: req.params.id }
       });
 
       if (existingVehicle) {
         return res.status(400).json({
           success: false,
-          message: `Vehicle with brand "${normalizedBrand}", model "${normalizedModel}" and license plate "${normalizedPlate}" already exists`
+          message: `Vehicle with license plate "${normalizedPlate}" already exists`
         });
       }
       
@@ -297,6 +313,14 @@ exports.updateVehicle = async (req, res) => {
       }
       if (req.body.model) {
         updateData.model = normalizedModel;
+      }
+    } else if (req.body.brand || req.body.model) {
+      // Only update brand and model if provided
+      if (req.body.brand) {
+        updateData.brand = req.body.brand.trim();
+      }
+      if (req.body.model) {
+        updateData.model = req.body.model.trim();
       }
     }
 

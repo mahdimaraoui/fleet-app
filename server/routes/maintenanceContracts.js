@@ -15,7 +15,8 @@ const {
 const {
   getAssignedContracts,
   updateContractStatus,
-  getCompletedContracts
+  getCompletedContracts,
+  getNewlyAssignedContracts
 } = require('../controllers/technician');
 
 const { protect, authorize } = require('../middleware/auth');
@@ -30,7 +31,14 @@ router.use(protect);
 // Technician specific routes
 router
   .route('/assigned')
-  .get(authorize('Technician'), getAssignedContracts);
+  .get(authorize('Technician'), (req, res, next) => {
+    // If the newlyAssigned query param is true, use the special handler for notifications
+    if (req.query.newlyAssigned === 'true') {
+      return getNewlyAssignedContracts(req, res, next);
+    }
+    // Otherwise use the regular handler
+    return getAssignedContracts(req, res, next);
+  });
 
 router
   .route('/completed')
@@ -70,7 +78,8 @@ router
   .delete(authorize('Admin', 'Fleet Manager', 'Technician'), async (req, res) => {
     try {
       const { id, attachmentId } = req.params;
-      const { userId, role: userRole } = req.user;
+      const userId = req.user._id;
+      const userRole = req.user.role;
       
       // Find the contract
       const contract = await MaintenanceContract.findById(id);
@@ -84,7 +93,7 @@ router
       // Check authorization
       const isAdmin = userRole === 'Admin';
       const isTechnician = userRole === 'Technician' && contract.technician && 
-                           contract.technician.toString() === userId;
+                           contract.technician.toString() === userId.toString();
       const isFleetManager = userRole === 'Fleet Manager';
       
       if (!isAdmin && !isTechnician && !isFleetManager) {

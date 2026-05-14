@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const upload = require('../middleware/upload');
 const asyncHandler = require('../middleware/async');
+const { sendLoginCredentials, sendPasswordResetEmail } = require('../utils/emailService');
 
 // @desc    Get all users
 // @route   GET /api/users
@@ -91,15 +92,45 @@ exports.createUser = asyncHandler(async (req, res) => {
   
   console.log('User data to be created:', userData); // Log user data before creation
 
-  const user = await User.create(userData);
-  
-  res.status(201).json({
-    success: true,
-    data: {
-      ...user._doc,
-      password: undefined
+  // Store the plain text password for the email
+  const plainPassword = userData.password;
+
+  try {
+    const user = await User.create(userData);
+    
+    // Send login credentials email
+    await sendLoginCredentials({
+      email: user.email,
+      fullName: user.fullName,
+      password: plainPassword
+    });
+
+    res.status(201).json({
+      success: true,
+      data: user
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      const field = Object.keys(err.keyValue)[0];
+      let message = '';
+      if (field === 'idCardNumber') {
+        message = 'This ID card number is already registered in the system. Please use a different ID card number.';
+      } else if (field === 'email') {
+        message = 'This email is already registered in the system.';
+      } else {
+        message = `${field} already exists`;
+      }
+      return res.status(400).json({
+        success: false,
+        message: message
+      });
     }
-  });
+    
+    res.status(500).json({
+      success: false,
+      message: 'Server Error'
+    });
+  }
 });
 
 // @desc    Update user
@@ -140,9 +171,13 @@ exports.updateUser = asyncHandler(async (req, res) => {
     idCardNumber: req.body.idCardNumber
   };
 
+  // Store the original password if provided
+  let plainPassword = null;
+  
   // Only update password if it's provided
   if (req.body.password) {
     updateData.password = req.body.password;
+    plainPassword = req.body.password;
   }
 
   // If there's a new profile picture, add it to the update data
@@ -154,6 +189,32 @@ exports.updateUser = asyncHandler(async (req, res) => {
     new: true,
     runValidators: true
   }).select('-password');
+
+  // If password was updated, send password reset email
+  if (plainPassword) {
+    try {
+      console.log('Sending password reset email to user:', user.email);
+      
+      // Get the app URL from environment variable or use default
+      const appUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+      
+      // Send the email with new credentials
+      await sendPasswordResetEmail(
+        {
+          email: user.email,
+          fullName: user.fullName,
+          password: plainPassword
+        },
+        appUrl
+      );
+      
+      console.log(`Password reset email sent to ${user.email}`);
+    } catch (error) {
+      console.error('Failed to send password reset email:', error);
+      // We don't want to fail the user update if the email fails
+      // Just log the error and continue
+    }
+  }
 
   res.status(200).json({
     success: true,

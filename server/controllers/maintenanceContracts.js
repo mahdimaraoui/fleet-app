@@ -24,6 +24,32 @@ exports.getMaintenanceContracts = asyncHandler(async (req, res, next) => {
   if (req.query.vehicleId) query.vehicle = req.query.vehicleId;
   if (req.query.technicianId) query.technician = req.query.technicianId;
   if (req.query.type) query.type = req.query.type;
+  
+  // Add search functionality
+  if (req.query.search) {
+    const searchTerm = req.query.search;
+    query.$or = [
+      { description: { $regex: searchTerm, $options: 'i' } }
+    ];
+    
+    // We need to handle vehicle search separately since we can't directly search populated fields
+    if (req.query.search) {
+      // First find vehicles matching the search term
+      const vehicles = await Vehicle.find({
+        $or: [
+          { licensePlate: { $regex: searchTerm, $options: 'i' } },
+          { brand: { $regex: searchTerm, $options: 'i' } },
+          { model: { $regex: searchTerm, $options: 'i' } }
+        ]
+      }).select('_id');
+      
+      // If we found matching vehicles, add them to the query
+      if (vehicles.length > 0) {
+        const vehicleIds = vehicles.map(v => v._id);
+        query.$or.push({ vehicle: { $in: vehicleIds } });
+      }
+    }
+  }
 
   console.log('Maintenance contracts query:', query);
 
@@ -141,6 +167,8 @@ exports.createMaintenanceContract = async (req, res) => {
       if (incident) {
         incident.status = 'resolved';
         incident.maintenanceContract = maintenanceContract._id;
+        incident.resolvedAt = new Date();
+        incident.resolvedBy = req.user._id;
         await incident.save();
       }
     }

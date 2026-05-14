@@ -6,7 +6,8 @@ const {
   getAssignedVehicle,
   getDriverStats,
   getRecentFuelLogs,
-  getRecentIncidents
+  getRecentIncidents,
+  getResolvedIncidents
 } = require('../controllers/drivers');
 
 const { protect, authorize } = require('../middleware/auth');
@@ -16,19 +17,23 @@ const router = express.Router();
 
 // Protect all routes
 router.use(protect);
+// Only drivers can access these routes
 router.use(authorize('Driver'));
 
-// Get driver's assigned vehicle
+// Get assigned vehicle
 router.get('/assigned-vehicle', getAssignedVehicle);
 
-// Get driver's statistics
-router.get('/me/stats', getDriverStats);
+// Get driver statistics
+router.get('/stats', getDriverStats);
 
 // Get recent fuel logs
 router.get('/fuel-logs/recent', getRecentFuelLogs);
 
 // Get recent incidents
 router.get('/incidents/recent', getRecentIncidents);
+
+// Get resolved incidents (for notifications)
+router.get('/incidents/resolved', getResolvedIncidents);
 
 // @route   GET /api/drivers/me/stats
 // @desc    Get driver's dashboard statistics

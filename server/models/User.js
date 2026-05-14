@@ -41,6 +41,23 @@ const UserSchema = new mongoose.Schema({
     type: String,
     default: 'default-profile.png'
   },
+  notifications: [{
+    type: {
+      type: String,
+      enum: ['incident', 'maintenance', 'passwordReset']
+    },
+    title: String,
+    message: String,
+    read: {
+      type: Boolean,
+      default: false
+    },
+    link: String,
+    createdAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   createdAt: {
     type: Date,
     default: Date.now

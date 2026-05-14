@@ -30,7 +30,12 @@ exports.getAssignedContracts = asyncHandler(async (req, res, next) => {
 
     // If a specific status filter is provided, use it
     if (req.query.status) {
-      query.status = req.query.status;
+      // Normalize status to match database format (convert "in progress" to "in_progress")
+      let normalizedStatus = req.query.status.toLowerCase();
+      if (normalizedStatus === 'in progress') {
+        normalizedStatus = 'in_progress';
+      }
+      query.status = normalizedStatus;
     }
     // Otherwise only include active contracts if includeCompleted is not true
     else if (req.query.includeCompleted !== 'true') {
@@ -224,6 +229,34 @@ exports.getCompletedContracts = asyncHandler(async (req, res, next) => {
       total,
       pages: Math.ceil(total / limit)
     },
+    data: contracts
+  });
+});
+
+// @desc    Get newly assigned maintenance contracts (for notifications)
+// @route   GET /api/maintenance-contracts/assigned?newlyAssigned=true
+// @access  Private/Technician
+exports.getNewlyAssignedContracts = asyncHandler(async (req, res, next) => {
+  // Get maintenance contracts assigned to this technician in the last 30 days
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const contracts = await MaintenanceContract.find({
+    technician: req.user.id,
+    // Only get contracts created or assigned in the last 30 days
+    createdAt: { $gte: thirtyDaysAgo },
+    // Get contracts that either are new or were assigned to this technician recently
+    $or: [
+      { status: 'pending' },
+      { status: 'in_progress', updatedAt: { $gte: thirtyDaysAgo } }
+    ]
+  })
+  .populate('vehicle', 'licensePlate brand model')
+  .sort('-createdAt');
+
+  res.status(200).json({
+    success: true,
+    count: contracts.length,
     data: contracts
   });
 }); 
